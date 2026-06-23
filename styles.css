@@ -1,0 +1,262 @@
+.brain-root {
+  padding: 0;
+  height: 100%;
+}
+
+.brain-canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--background-primary);
+}
+
+.brain-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.brain-link {
+  stroke: var(--text-muted);
+  stroke-width: 1px;
+  fill: none;
+}
+
+.brain-link-temp {
+  stroke-dasharray: 4 3;
+  stroke: var(--text-accent);
+}
+
+.brain-node-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+
+.brain-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.brain-label {
+  cursor: pointer;
+  padding: 3px 10px;
+  border-radius: 6px;
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  font-size: var(--font-ui-small);
+  white-space: nowrap;
+  user-select: none;
+}
+
+.brain-label:hover {
+  background: var(--background-modifier-hover);
+}
+
+.brain-central .brain-label {
+  font-weight: 600;
+  border-color: var(--text-accent);
+  background: var(--background-primary-alt);
+}
+
+.brain-point {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--background-primary);
+  border: 1px solid var(--text-muted);
+  cursor: crosshair;
+}
+
+.brain-point:hover {
+  background: var(--text-accent);
+  border-color: var(--text-accent);
+}
+
+.brain-empty {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: var(--text-muted);
+}
+
+.brain-point-connected {
+  background-color: var(--text-muted);
+  border-color: var(--interactive-accent);
+}
+
+.brain-point-top {
+  margin-bottom: -3px;
+}
+
+.brain-point-bottom {
+  margin-top: -3px;
+}
+
+.brain-history {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  padding: 6px 10px;
+  border-top: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+}
+
+.brain-history-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  justify-content: flex-end; /* keeps newest visually toward the right edge */
+  scrollbar-width: thin;
+}
+
+.brain-history-item {
+  cursor: pointer;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  font-size: var(--font-ui-smaller);
+  white-space: nowrap;
+  user-select: none;
+}
+
+.brain-history-item:hover {
+  background: var(--background-modifier-hover);
+  border-color: var(--interactive-accent);
+}
+
+.brain-node {
+	position: absolute;
+	transform: translate(-50%, -50%) scale(1);
+	transform-origin: center center;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 1px;
+	z-index: 2;
+	transition:
+		transform 180ms ease,
+		filter 180ms ease;
+}
+
+.brain-node-selected {
+	z-index: 5;
+	transform: translate(-50%, -50%) scale(1.1);
+}
+
+.brain-node-deselecting {
+	animation: brain-node-shrink 220ms ease-in-out;
+}
+
+.brain-node-pulsing {
+	animation: brain-node-pulse 300ms ease-out;
+}
+
+@keyframes brain-node-pulse {
+	0% {
+		transform: translate(-50%, -50%) scale(1);
+	}
+	55% {
+		transform: translate(-50%, -50%) scale(1.16);
+	}
+	100% {
+		transform: translate(-50%, -50%) scale(1.1);
+	}
+}
+
+@keyframes brain-node-shrink {
+	0% {
+		transform: translate(-50%, -50%) scale(1.1);
+	}
+	100% {
+		transform: translate(-50%, -50%) scale(1);
+	}
+}
+
+.brain-label {
+	cursor: pointer;
+	padding: 3px 10px;
+	border-radius: 6px;
+	background: var(--background-secondary);
+	border: 1px solid var(--background-modifier-border);
+	font-size: var(--font-ui-small);
+	white-space: nowrap;
+	user-select: none;
+	transition:
+		background-color 180ms ease,
+		border-color 180ms ease,
+		box-shadow 180ms ease,
+		color 180ms ease;
+}
+
+.brain-node-selected .brain-label {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	border-color: var(--interactive-accent-hover);
+	box-shadow: 0 6px 18px rgb(0 0 0 / 0.18);
+}
+
+.brain-central.brain-node-selected .brain-label {
+	background: var(--interactive-accent);
+	border-color: var(--interactive-accent-hover);
+}
+
+.brain-point {
+	width: 9px;
+	height: 9px;
+	border-radius: 50%;
+	background: var(--background-primary);
+	border: 1px solid var(--text-muted);
+	cursor: crosshair;
+	opacity: 0;
+	pointer-events: none;
+	transform: scale(0.7);
+	transition:
+		opacity 160ms ease,
+		transform 180ms ease,
+		margin 180ms ease,
+		background-color 160ms ease,
+		border-color 160ms ease;
+}
+
+.brain-node-selected .brain-point {
+	opacity: 1;
+	pointer-events: auto;
+	transform: scale(1.65);
+}
+
+.brain-node-selected .brain-point-top {
+	margin-bottom: 8px;
+}
+
+.brain-node-selected .brain-point-bottom {
+	margin-top: 8px;
+}
+
+.brain-node-selected .brain-point:hover {
+	background: var(--text-on-accent);
+	border-color: var(--text-on-accent);
+}
+
+.brain-point-connected {
+	background-color: var(--text-muted);
+	border-color: var(--interactive-accent);
+}
+
+.brain-node-selected .brain-point-connected {
+	background-color: var(--interactive-accent-hover);
+	border-color: var(--text-on-accent);
+}
