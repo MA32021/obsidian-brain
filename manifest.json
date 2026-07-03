@@ -3,8 +3,7 @@
   "name": "Brain Canvas",
   "version": "1.0.0",
   "minAppVersion": "1.4.0",
-  "description": "A The Brain-style canvas where notes are linked through a configurable frontmatter relationship property.",
+  "description": "A The Brain-style canvas where notes are linked through a 'parents' frontmatter property.",
   "author": "You",
-  "authorUrl": "https://example.com",
   "isDesktopOnly": false
 }

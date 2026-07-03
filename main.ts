@@ -1,27 +1,15 @@
-import {
-	App,
-	ItemView,
-	MarkdownView,
-	Modal,
-	Plugin,
-	PluginSettingTab,
-	Setting,
-	TFile,
-	WorkspaceLeaf,
-} from "obsidian";
+import { App, ItemView, MarkdownView, Modal, Platform, Plugin, PluginSettingTab, Setting, TFile, WorkspaceLeaf, } from "obsidian";
 
 export const VIEW_TYPE_BRAIN = "brain-canvas-view";
 
 /* ------------------------- settings ------------------------- */
 
 interface BrainCanvasSettings {
-  useCurvedLinks: boolean;
-  relationshipPropertyName: string;
+	useCurvedLinks: boolean;
 }
 
 const DEFAULT_SETTINGS: BrainCanvasSettings = {
-  useCurvedLinks: true,
-  relationshipPropertyName: "parents",
+	useCurvedLinks: true,
 };
 
 /* ------------------------- helpers ------------------------- */
@@ -113,68 +101,9 @@ export class BrainView extends ItemView {
 	private currentFile: TFile | null = null;
 	private pointEls: Map<string, HTMLElement> = new Map();
 	private resizeObserver: ResizeObserver | null = null;
-	private selectedPath: string | null = null;
 
 	private recentPaths: string[] = [];
 	private readonly historyLimit = 20;
-
-	private selectNode(path: string) {
-	if (this.selectedPath === path) return;
-
-	const prev = this.selectedPath;
-	this.selectedPath = path;
-
-	if (prev) this.updateNodeSelectionState(prev, false);
-	this.updateNodeSelectionState(path, true);
-}
-
-	private clearSelection() {
-		if (!this.selectedPath) return;
-		const prev = this.selectedPath;
-		this.selectedPath = null;
-		this.updateNodeSelectionState(prev, false);
-	}
-
-	private updateNodeSelectionState(path: string, selected: boolean) {
-		const node = this.nodeLayer.querySelector(
-			`.brain-node[data-path="${CSS.escape(path)}"]`
-		) as HTMLElement | null;
-
-		if (!node) return;
-
-		node.classList.toggle("brain-node-selected", selected);
-
-		if (selected) {
-			node.classList.remove("brain-node-deselecting");
-			node.classList.add("brain-node-pulsing");
-
-			window.setTimeout(() => {
-				node.classList.remove("brain-node-pulsing");
-			}, 320);
-		} else {
-			node.classList.remove("brain-node-pulsing");
-			node.classList.add("brain-node-deselecting");
-
-			window.setTimeout(() => {
-				node.classList.remove("brain-node-deselecting");
-			}, 220);
-		}
-	}
-
-	private getRelationshipPropertyName(): string {
-		const raw = this.plugin.settings.relationshipPropertyName?.trim();
-		return raw || "parents";
-	}
-
-	private getRelationshipValues(file: TFile): any[] {
-		const prop = this.getRelationshipPropertyName();
-		const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
-		if (!fm || fm[prop] == null) return [];
-
-		let values = fm[prop];
-		if (!Array.isArray(values)) values = [values];
-		return values;
-	}
 
 	private drag: {
 		active: boolean;
@@ -184,13 +113,13 @@ export class BrainView extends ItemView {
 		startX: number;
 		startY: number;
 	} = {
-		active: false,
-		sourcePath: "",
-		direction: "bottom",
-		line: null,
-		startX: 0,
-		startY: 0,
-	};
+			active: false,
+			sourcePath: "",
+			direction: "bottom",
+			line: null,
+			startX: 0,
+			startY: 0,
+		};
 
 	constructor(leaf: WorkspaceLeaf, plugin: BrainCanvasPlugin) {
 		super(leaf);
@@ -213,16 +142,6 @@ export class BrainView extends ItemView {
 		root.addClass("brain-root");
 
 		this.container = root.createDiv({ cls: "brain-canvas" });
-
-		this.container.addEventListener("click", (e) => {
-			const target = e.target as HTMLElement;
-			const clickedNode = target.closest(".brain-node");
-			const clickedHistory = target.closest(".brain-history-item");
-
-			if (!clickedNode && !clickedHistory) {
-				this.clearSelection();
-			}
-		});
 
 		// SVG layer for links (behind nodes)
 		const svgNS = "http://www.w3.org/2000/svg";
@@ -304,17 +223,27 @@ export class BrainView extends ItemView {
 	/* --------------------- relationship lookups --------------------- */
 
 	private getParents(file: TFile): TFile[] {
-		const values = this.getRelationshipValues(file);
+		const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
+		if (!fm || fm.parents == null) return [];
+		let parents = fm.parents;
+		if (!Array.isArray(parents)) parents = [parents];
 
 		const out: TFile[] = [];
-		for (const p of values) {
+		for (const p of parents) {
 			const lp = extractLinkpath(p);
 			if (!lp) continue;
 			const dest = this.app.metadataCache.getFirstLinkpathDest(lp, file.path);
 			if (dest) out.push(dest);
 		}
+
+		out.sort((a, b) =>
+			a.basename.localeCompare(b.basename, undefined, {
+				sensitivity: "base",
+				numeric: true,
+			})
+		);
 		return out;
-		}
+	}
 
 	private getChildren(file: TFile): TFile[] {
 		const out: TFile[] = [];
@@ -408,22 +337,23 @@ export class BrainView extends ItemView {
 	}
 
 	private async addParent(child: TFile, parent: TFile) {
-		const prop = this.getRelationshipPropertyName();
+		// Ensure flip behavior: if inverse relation exists, remove it.
+		await this.removeParent(parent, child);
 
 		await this.app.fileManager.processFrontMatter(child, (fm) => {
-			let parents = fm[prop];
+			let parents = fm.parents;
 			if (parents == null) parents = [];
 			if (!Array.isArray(parents)) parents = [parents];
 
 			const link = `[[${parent.basename}]]`;
 			const already = parents.some(
-			(p: any) => extractLinkpath(p) === parent.basename
+				(p: any) => extractLinkpath(p) === parent.basename
 			);
 			if (!already) parents.push(link);
 
-			fm[prop] = parents;
+			fm.parents = parents;
 		});
-		}
+	}
 
 	private async createLinkedNote(name: string, asChild: boolean) {
 		if (!this.currentFile) return;
@@ -566,19 +496,9 @@ export class BrainView extends ItemView {
 		const node = this.nodeLayer.createDiv({
 			cls: "brain-node" + (central ? " brain-central" : ""),
 		});
-
 		node.dataset.path = file.path;
 		node.style.left = `${x}px`;
 		node.style.top = `${y}px`;
-
-		if (this.selectedPath === file.path) {
-			node.addClass("brain-node-selected");
-		}
-
-		node.addEventListener("click", (e) => {
-			e.stopPropagation();
-			this.selectNode(file.path);
-		});
 
 		const hasParents = this.getParents(file).length > 0;
 		const hasChildren = this.getChildren(file).length > 0;
@@ -592,17 +512,19 @@ export class BrainView extends ItemView {
 		top.dataset.direction = "top";
 		this.pointEls.set(`${file.path}|top`, top);
 
-		const label = node.createDiv({ cls: "brain-label", text: file.basename });
+const isMobile = Platform.isMobile;
+const truncateAt = 18;
+const needsTruncation = !central && isMobile && file.basename.length > truncateAt;
+const displayName = needsTruncation
+  ? file.basename.substring(0, truncateAt) + "…"
+  : file.basename;
 
-		label.addEventListener("click", (e) => {
-			e.stopPropagation();
-			this.selectNode(file.path);
-		});
-
-		label.addEventListener("dblclick", (e) => {
-			e.stopPropagation();
-			this.openNote(file);
-		});
+const label = node.createDiv({
+  cls: "brain-label",
+  text: displayName,
+  attr: { "data-fullname": file.basename },
+});
+label.addEventListener("click", () => this.openNote(file));
 
 		const bottom = node.createDiv({
 			cls:
@@ -702,8 +624,6 @@ export class BrainView extends ItemView {
 	private startDrag(e: MouseEvent, file: TFile, dir: "top" | "bottom") {
 		e.preventDefault();
 		e.stopPropagation();
-
-		this.selectNode(file.path);
 
 		const start = this.pointCenter(file.path, dir);
 		if (!start) return;
@@ -819,7 +739,7 @@ export class BrainView extends ItemView {
 /* ------------------------- plugin entry ------------------------- */
 
 export default class BrainCanvasPlugin extends Plugin {
-	declare settings: BrainCanvasSettings;
+	settings!: BrainCanvasSettings;
 
 	async onload() {
 		await this.loadSettings();
@@ -897,21 +817,6 @@ class BrainCanvasSettingTab extends PluginSettingTab {
 						await this.plugin.saveSettings();
 						this.plugin.refreshViews();
 					})
-			);
-		new Setting(containerEl)
-			.setName("Relationship property")
-			.setDesc("Frontmatter field name used to store parent links (e.g. parents, parent, up).")
-			.addText((text) =>
-				text
-				.setPlaceholder("parents")
-				.setValue(this.plugin.settings.relationshipPropertyName)
-				.onChange(async (value) => {
-					const v = value.trim() || "parents";
-					if (v === this.plugin.settings.relationshipPropertyName) return;
-					this.plugin.settings.relationshipPropertyName = v;
-					await this.plugin.saveSettings();
-					this.plugin.refreshViews();
-				})
 			);
 	}
 }

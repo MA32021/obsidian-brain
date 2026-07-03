@@ -2,12 +2,22 @@
   "name": "brain-canvas",
   "version": "1.0.0",
   "scripts": {
-    "dev": "node esbuild.config.mjs --watch",
-    "build": "node esbuild.config.mjs"
+    "dev": "node esbuild.config.mjs",
+    "dev:watch": "node esbuild.config.mjs --watch",
+    "typecheck": "tsc --noEmit --skipLibCheck",
+    "clean": "rimraf release",
+    "build": "tsc --noEmit --skipLibCheck && node esbuild.config.mjs production",
+    "copy": "cpx \"{main.js,manifest.json,styles.css}\" release",
+    "release": "npm run clean && npm run build && npm run copy",
+    "dev-link": "npm run release && ln -sf \"$(pwd)/release\" \"/Users/andrey_m2/Documents/obsidian/my_data/.obsidian/plugins/obsidian-brain\"",
+    "unlink": "rm -f \"/Users/andrey_m2/Documents/obsidian/my_data/.obsidian/plugins/obsidian-brain\" && mkdir -p \"/Users/andrey_m2/Documents/obsidian/my_data/.obsidian/plugins/obsidian-brain-canvas\""
   },
   "devDependencies": {
-    "obsidian": "latest",
+    "cpx": "^1.2.1",
+    "cpx2": "^9.0.0",
     "esbuild": "latest",
+    "obsidian": "latest",
+    "rimraf": "^5.0.10",
     "typescript": "latest"
   }
 }

@@ -53,7 +53,11 @@
   background: var(--background-secondary);
   border: 1px solid var(--background-modifier-border);
   font-size: var(--font-ui-small);
+  /* children: truncate with ellipsis */
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 200px;
   user-select: none;
 }
 
@@ -61,10 +65,51 @@
   background: var(--background-modifier-hover);
 }
 
+/* Central element: always wrap if long */
 .brain-central .brain-label {
   font-weight: 600;
   border-color: var(--text-accent);
   background: var(--background-primary-alt);
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  text-align: center;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+/* Child tooltip on hover: show full name */
+.brain-node:not(.brain-central) .brain-label {
+  position: relative;
+}
+
+.brain-node:not(.brain-central) .brain-label::after {
+  content: attr(data-fullname);
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-top: 8px;
+  padding: 4px 10px;
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  font-size: var(--font-ui-smaller);
+  font-weight: normal;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  text-align: center;
+  max-width: 260px;
+  min-width: 100px;
+  z-index: 20;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.brain-node:not(.brain-central) .brain-label:hover::after {
+  opacity: 1;
 }
 
 .brain-point {
@@ -136,127 +181,4 @@
 .brain-history-item:hover {
   background: var(--background-modifier-hover);
   border-color: var(--interactive-accent);
-}
-
-.brain-node {
-	position: absolute;
-	transform: translate(-50%, -50%) scale(1);
-	transform-origin: center center;
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	gap: 1px;
-	z-index: 2;
-	transition:
-		transform 180ms ease,
-		filter 180ms ease;
-}
-
-.brain-node-selected {
-	z-index: 5;
-	transform: translate(-50%, -50%) scale(1.1);
-}
-
-.brain-node-deselecting {
-	animation: brain-node-shrink 220ms ease-in-out;
-}
-
-.brain-node-pulsing {
-	animation: brain-node-pulse 300ms ease-out;
-}
-
-@keyframes brain-node-pulse {
-	0% {
-		transform: translate(-50%, -50%) scale(1);
-	}
-	55% {
-		transform: translate(-50%, -50%) scale(1.16);
-	}
-	100% {
-		transform: translate(-50%, -50%) scale(1.1);
-	}
-}
-
-@keyframes brain-node-shrink {
-	0% {
-		transform: translate(-50%, -50%) scale(1.1);
-	}
-	100% {
-		transform: translate(-50%, -50%) scale(1);
-	}
-}
-
-.brain-label {
-	cursor: pointer;
-	padding: 3px 10px;
-	border-radius: 6px;
-	background: var(--background-secondary);
-	border: 1px solid var(--background-modifier-border);
-	font-size: var(--font-ui-small);
-	white-space: nowrap;
-	user-select: none;
-	transition:
-		background-color 180ms ease,
-		border-color 180ms ease,
-		box-shadow 180ms ease,
-		color 180ms ease;
-}
-
-.brain-node-selected .brain-label {
-	background: var(--interactive-accent);
-	color: var(--text-on-accent);
-	border-color: var(--interactive-accent-hover);
-	box-shadow: 0 6px 18px rgb(0 0 0 / 0.18);
-}
-
-.brain-central.brain-node-selected .brain-label {
-	background: var(--interactive-accent);
-	border-color: var(--interactive-accent-hover);
-}
-
-.brain-point {
-	width: 9px;
-	height: 9px;
-	border-radius: 50%;
-	background: var(--background-primary);
-	border: 1px solid var(--text-muted);
-	cursor: crosshair;
-	opacity: 0;
-	pointer-events: none;
-	transform: scale(0.7);
-	transition:
-		opacity 160ms ease,
-		transform 180ms ease,
-		margin 180ms ease,
-		background-color 160ms ease,
-		border-color 160ms ease;
-}
-
-.brain-node-selected .brain-point {
-	opacity: 1;
-	pointer-events: auto;
-	transform: scale(1.65);
-}
-
-.brain-node-selected .brain-point-top {
-	margin-bottom: 8px;
-}
-
-.brain-node-selected .brain-point-bottom {
-	margin-top: 8px;
-}
-
-.brain-node-selected .brain-point:hover {
-	background: var(--text-on-accent);
-	border-color: var(--text-on-accent);
-}
-
-.brain-point-connected {
-	background-color: var(--text-muted);
-	border-color: var(--interactive-accent);
-}
-
-.brain-node-selected .brain-point-connected {
-	background-color: var(--interactive-accent-hover);
-	border-color: var(--text-on-accent);
 }

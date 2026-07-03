@@ -29,8 +29,7 @@ module.exports = __toCommonJS(main_exports);
 var import_obsidian = require("obsidian");
 var VIEW_TYPE_BRAIN = "brain-canvas-view";
 var DEFAULT_SETTINGS = {
-  useCurvedLinks: true,
-  relationshipPropertyName: "parents"
+  useCurvedLinks: true
 };
 function extractLinkpath(value) {
   if (typeof value !== "string") return null;
@@ -103,7 +102,6 @@ var BrainView = class extends import_obsidian.ItemView {
     __publicField(this, "currentFile", null);
     __publicField(this, "pointEls", /* @__PURE__ */ new Map());
     __publicField(this, "resizeObserver", null);
-    __publicField(this, "selectedPath", null);
     __publicField(this, "recentPaths", []);
     __publicField(this, "historyLimit", 20);
     __publicField(this, "drag", {
@@ -115,53 +113,6 @@ var BrainView = class extends import_obsidian.ItemView {
       startY: 0
     });
     this.plugin = plugin;
-  }
-  selectNode(path) {
-    if (this.selectedPath === path) return;
-    const prev = this.selectedPath;
-    this.selectedPath = path;
-    if (prev) this.updateNodeSelectionState(prev, false);
-    this.updateNodeSelectionState(path, true);
-  }
-  clearSelection() {
-    if (!this.selectedPath) return;
-    const prev = this.selectedPath;
-    this.selectedPath = null;
-    this.updateNodeSelectionState(prev, false);
-  }
-  updateNodeSelectionState(path, selected) {
-    const node = this.nodeLayer.querySelector(
-      `.brain-node[data-path="${CSS.escape(path)}"]`
-    );
-    if (!node) return;
-    node.classList.toggle("brain-node-selected", selected);
-    if (selected) {
-      node.classList.remove("brain-node-deselecting");
-      node.classList.add("brain-node-pulsing");
-      window.setTimeout(() => {
-        node.classList.remove("brain-node-pulsing");
-      }, 320);
-    } else {
-      node.classList.remove("brain-node-pulsing");
-      node.classList.add("brain-node-deselecting");
-      window.setTimeout(() => {
-        node.classList.remove("brain-node-deselecting");
-      }, 220);
-    }
-  }
-  getRelationshipPropertyName() {
-    var _a;
-    const raw = (_a = this.plugin.settings.relationshipPropertyName) == null ? void 0 : _a.trim();
-    return raw || "parents";
-  }
-  getRelationshipValues(file) {
-    var _a;
-    const prop = this.getRelationshipPropertyName();
-    const fm = (_a = this.app.metadataCache.getFileCache(file)) == null ? void 0 : _a.frontmatter;
-    if (!fm || fm[prop] == null) return [];
-    let values = fm[prop];
-    if (!Array.isArray(values)) values = [values];
-    return values;
   }
   getViewType() {
     return VIEW_TYPE_BRAIN;
@@ -177,14 +128,6 @@ var BrainView = class extends import_obsidian.ItemView {
     root.empty();
     root.addClass("brain-root");
     this.container = root.createDiv({ cls: "brain-canvas" });
-    this.container.addEventListener("click", (e) => {
-      const target = e.target;
-      const clickedNode = target.closest(".brain-node");
-      const clickedHistory = target.closest(".brain-history-item");
-      if (!clickedNode && !clickedHistory) {
-        this.clearSelection();
-      }
-    });
     const svgNS = "http://www.w3.org/2000/svg";
     this.svg = document.createElementNS(svgNS, "svg");
     this.svg.addClass("brain-svg");
@@ -237,14 +180,24 @@ var BrainView = class extends import_obsidian.ItemView {
   }
   /* --------------------- relationship lookups --------------------- */
   getParents(file) {
-    const values = this.getRelationshipValues(file);
+    var _a;
+    const fm = (_a = this.app.metadataCache.getFileCache(file)) == null ? void 0 : _a.frontmatter;
+    if (!fm || fm.parents == null) return [];
+    let parents = fm.parents;
+    if (!Array.isArray(parents)) parents = [parents];
     const out = [];
-    for (const p of values) {
+    for (const p of parents) {
       const lp = extractLinkpath(p);
       if (!lp) continue;
       const dest = this.app.metadataCache.getFirstLinkpathDest(lp, file.path);
       if (dest) out.push(dest);
     }
+    out.sort(
+      (a, b) => a.basename.localeCompare(b.basename, void 0, {
+        sensitivity: "base",
+        numeric: true
+      })
+    );
     return out;
   }
   getChildren(file) {
@@ -322,9 +275,9 @@ var BrainView = class extends import_obsidian.ItemView {
     });
   }
   async addParent(child, parent) {
-    const prop = this.getRelationshipPropertyName();
+    await this.removeParent(parent, child);
     await this.app.fileManager.processFrontMatter(child, (fm) => {
-      let parents = fm[prop];
+      let parents = fm.parents;
       if (parents == null) parents = [];
       if (!Array.isArray(parents)) parents = [parents];
       const link = `[[${parent.basename}]]`;
@@ -332,7 +285,7 @@ var BrainView = class extends import_obsidian.ItemView {
         (p) => extractLinkpath(p) === parent.basename
       );
       if (!already) parents.push(link);
-      fm[prop] = parents;
+      fm.parents = parents;
     });
   }
   async createLinkedNote(name, asChild) {
@@ -442,13 +395,6 @@ var BrainView = class extends import_obsidian.ItemView {
     node.dataset.path = file.path;
     node.style.left = `${x}px`;
     node.style.top = `${y}px`;
-    if (this.selectedPath === file.path) {
-      node.addClass("brain-node-selected");
-    }
-    node.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.selectNode(file.path);
-    });
     const hasParents = this.getParents(file).length > 0;
     const hasChildren = this.getChildren(file).length > 0;
     const top = node.createDiv({
@@ -457,15 +403,16 @@ var BrainView = class extends import_obsidian.ItemView {
     top.dataset.path = file.path;
     top.dataset.direction = "top";
     this.pointEls.set(`${file.path}|top`, top);
-    const label = node.createDiv({ cls: "brain-label", text: file.basename });
-    label.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.selectNode(file.path);
+    const isMobile = import_obsidian.Platform.isMobile;
+    const truncateAt = 18;
+    const needsTruncation = !central && isMobile && file.basename.length > truncateAt;
+    const displayName = needsTruncation ? file.basename.substring(0, truncateAt) + "\u2026" : file.basename;
+    const label = node.createDiv({
+      cls: "brain-label",
+      text: displayName,
+      attr: { "data-fullname": file.basename }
     });
-    label.addEventListener("dblclick", (e) => {
-      e.stopPropagation();
-      this.openNote(file);
-    });
+    label.addEventListener("click", () => this.openNote(file));
     const bottom = node.createDiv({
       cls: "brain-point brain-point-bottom" + (hasChildren ? " brain-point-connected" : "")
     });
@@ -544,7 +491,6 @@ var BrainView = class extends import_obsidian.ItemView {
   startDrag(e, file, dir) {
     e.preventDefault();
     e.stopPropagation();
-    this.selectNode(file.path);
     const start = this.pointCenter(file.path, dir);
     if (!start) return;
     const ns = "http://www.w3.org/2000/svg";
@@ -634,6 +580,10 @@ var BrainView = class extends import_obsidian.ItemView {
   }
 };
 var BrainCanvasPlugin = class extends import_obsidian.Plugin {
+  constructor() {
+    super(...arguments);
+    __publicField(this, "settings");
+  }
   async onload() {
     await this.loadSettings();
     this.registerView(VIEW_TYPE_BRAIN, (leaf) => new BrainView(leaf, this));
@@ -685,15 +635,6 @@ var BrainCanvasSettingTab = class extends import_obsidian.PluginSettingTab {
     ).addToggle(
       (toggle) => toggle.setValue(this.plugin.settings.useCurvedLinks).onChange(async (value) => {
         this.plugin.settings.useCurvedLinks = value;
-        await this.plugin.saveSettings();
-        this.plugin.refreshViews();
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName("Relationship property").setDesc("Frontmatter field name used to store parent links (e.g. parents, parent, up).").addText(
-      (text) => text.setPlaceholder("parents").setValue(this.plugin.settings.relationshipPropertyName).onChange(async (value) => {
-        const v = value.trim() || "parents";
-        if (v === this.plugin.settings.relationshipPropertyName) return;
-        this.plugin.settings.relationshipPropertyName = v;
         await this.plugin.saveSettings();
         this.plugin.refreshViews();
       })

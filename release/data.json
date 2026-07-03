@@ -1,0 +1,7 @@
+{
+  "useCurvedLinks": true,
+  "relationshipPropertyName": "Folders",
+  "jumpPropertyName": "jumps",
+  "persistHistory": true,
+  "maxNodesPerColumn": 6
+}
