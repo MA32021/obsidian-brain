@@ -298,6 +298,8 @@ var BrainView = class extends import_obsidian.ItemView {
     if (!newFile) return;
     if (asChild) await this.addParent(newFile, this.currentFile);
     else await this.addParent(this.currentFile, newFile);
+    this.currentFile = newFile;
+    this.touchHistory(newFile);
     this.render();
   }
   /* --------------------- recent history --------------------- */
@@ -554,6 +556,8 @@ var BrainView = class extends import_obsidian.ItemView {
         if (!nf) return;
         if (asChild) await this.addParent(nf, source);
         else await this.addParent(source, nf);
+        this.currentFile = nf;
+        this.touchHistory(nf);
         this.render();
       }
     }).open();

@@ -1,8 +1,8 @@
+"use strict";
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
-var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, { get: all[name], enumerable: true });
@@ -16,7 +16,6 @@ var __copyProps = (to, from, except, desc) => {
   return to;
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
 
 // main.ts
 var main_exports = {};
@@ -29,7 +28,8 @@ module.exports = __toCommonJS(main_exports);
 var import_obsidian = require("obsidian");
 var VIEW_TYPE_BRAIN = "brain-canvas-view";
 var DEFAULT_SETTINGS = {
-  useCurvedLinks: true
+  useCurvedLinks: true,
+  parentPropertyName: "Folders"
 };
 function extractLinkpath(value) {
   if (typeof value !== "string") return null;
@@ -42,10 +42,8 @@ function extractLinkpath(value) {
 var NewNoteModal = class extends import_obsidian.Modal {
   constructor(app, suggestions, onSubmit) {
     super(app);
-    __publicField(this, "onSubmit");
-    __publicField(this, "suggestions");
-    __publicField(this, "value", "");
-    __publicField(this, "inputEl", null);
+    this.value = "";
+    this.inputEl = null;
     this.suggestions = suggestions;
     this.onSubmit = onSubmit;
   }
@@ -94,24 +92,19 @@ var NewNoteModal = class extends import_obsidian.Modal {
 var BrainView = class extends import_obsidian.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
-    __publicField(this, "plugin");
-    __publicField(this, "container");
-    __publicField(this, "svg");
-    __publicField(this, "nodeLayer");
-    __publicField(this, "historyLayer");
-    __publicField(this, "currentFile", null);
-    __publicField(this, "pointEls", /* @__PURE__ */ new Map());
-    __publicField(this, "resizeObserver", null);
-    __publicField(this, "recentPaths", []);
-    __publicField(this, "historyLimit", 20);
-    __publicField(this, "drag", {
+    this.currentFile = null;
+    this.pointEls = /* @__PURE__ */ new Map();
+    this.resizeObserver = null;
+    this.recentPaths = [];
+    this.historyLimit = 20;
+    this.drag = {
       active: false,
       sourcePath: "",
       direction: "bottom",
       line: null,
       startX: 0,
       startY: 0
-    });
+    };
     this.plugin = plugin;
   }
   getViewType() {
@@ -182,8 +175,9 @@ var BrainView = class extends import_obsidian.ItemView {
   getParents(file) {
     var _a;
     const fm = (_a = this.app.metadataCache.getFileCache(file)) == null ? void 0 : _a.frontmatter;
-    if (!fm || fm.parents == null) return [];
-    let parents = fm.parents;
+    const prop = this.parentProp;
+    if (!fm || fm[prop] == null) return [];
+    let parents = fm[prop];
     if (!Array.isArray(parents)) parents = [parents];
     const out = [];
     for (const p of parents) {
@@ -232,6 +226,10 @@ var BrainView = class extends import_obsidian.ItemView {
     );
     return suggestions;
   }
+  get parentProp() {
+    var _a;
+    return ((_a = this.plugin.settings.parentPropertyName) == null ? void 0 : _a.trim()) || "Folders";
+  }
   resolveExistingNote(input, contextPath) {
     var _a;
     const raw = ((_a = extractLinkpath(input)) != null ? _a : input).trim();
@@ -264,20 +262,23 @@ var BrainView = class extends import_obsidian.ItemView {
   }
   /* --------------------- frontmatter mutations --------------------- */
   async removeParent(child, parent) {
+    const prop = this.parentProp;
     await this.app.fileManager.processFrontMatter(child, (fm) => {
-      let parents = fm.parents;
+      let parents = fm[prop];
       if (parents == null) return;
       if (!Array.isArray(parents)) parents = [parents];
       parents = parents.filter(
         (p) => extractLinkpath(p) !== parent.basename
       );
-      fm.parents = parents;
+      if (parents.length === 0) delete fm[prop];
+      else fm[prop] = parents;
     });
   }
   async addParent(child, parent) {
+    const prop = this.parentProp;
     await this.removeParent(parent, child);
     await this.app.fileManager.processFrontMatter(child, (fm) => {
-      let parents = fm.parents;
+      let parents = fm[prop];
       if (parents == null) parents = [];
       if (!Array.isArray(parents)) parents = [parents];
       const link = `[[${parent.basename}]]`;
@@ -285,7 +286,7 @@ var BrainView = class extends import_obsidian.ItemView {
         (p) => extractLinkpath(p) === parent.basename
       );
       if (!already) parents.push(link);
-      fm.parents = parents;
+      fm[prop] = parents;
     });
   }
   async createLinkedNote(name, asChild) {
@@ -297,6 +298,8 @@ var BrainView = class extends import_obsidian.ItemView {
     if (!newFile) return;
     if (asChild) await this.addParent(newFile, this.currentFile);
     else await this.addParent(this.currentFile, newFile);
+    this.currentFile = newFile;
+    this.touchHistory(newFile);
     this.render();
   }
   /* --------------------- recent history --------------------- */
@@ -553,6 +556,8 @@ var BrainView = class extends import_obsidian.ItemView {
         if (!nf) return;
         if (asChild) await this.addParent(nf, source);
         else await this.addParent(source, nf);
+        this.currentFile = nf;
+        this.touchHistory(nf);
         this.render();
       }
     }).open();
@@ -580,10 +585,6 @@ var BrainView = class extends import_obsidian.ItemView {
   }
 };
 var BrainCanvasPlugin = class extends import_obsidian.Plugin {
-  constructor() {
-    super(...arguments);
-    __publicField(this, "settings");
-  }
   async onload() {
     await this.loadSettings();
     this.registerView(VIEW_TYPE_BRAIN, (leaf) => new BrainView(leaf, this));
@@ -624,12 +625,20 @@ var BrainCanvasPlugin = class extends import_obsidian.Plugin {
 var BrainCanvasSettingTab = class extends import_obsidian.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
-    __publicField(this, "plugin");
     this.plugin = plugin;
   }
   display() {
     const { containerEl } = this;
     containerEl.empty();
+    new import_obsidian.Setting(containerEl).setName("Parent property name").setDesc(
+      "Frontmatter property used to store parent links (wikilinks). Default: Folders"
+    ).addText(
+      (text) => text.setValue(this.plugin.settings.parentPropertyName).onChange(async (value) => {
+        this.plugin.settings.parentPropertyName = value.trim() || "Folders";
+        await this.plugin.saveSettings();
+        this.plugin.refreshViews();
+      })
+    );
     new import_obsidian.Setting(containerEl).setName("Curved links").setDesc(
       "Draw connections as smooth B\xE9zier curves. Turn off for straight lines."
     ).addToggle(

@@ -377,6 +377,9 @@ export class BrainView extends ItemView {
 		if (asChild) await this.addParent(newFile, this.currentFile);
 		else await this.addParent(this.currentFile, newFile);
 
+		// Navigate to the newly created note
+		this.currentFile = newFile;
+		this.touchHistory(newFile);
 		this.render();
 	}
 
@@ -713,6 +716,9 @@ label.addEventListener("click", () => this.openNote(file));
 				if (asChild) await this.addParent(nf, source);
 				else await this.addParent(source, nf);
 
+				// Navigate to the newly created note
+				this.currentFile = nf;
+				this.touchHistory(nf);
 				this.render();
 			}
 		}).open();
