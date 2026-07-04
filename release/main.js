@@ -20,309 +20,91 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // main.ts
 var main_exports = {};
 __export(main_exports, {
+  BrainView: () => BrainView,
   VIEW_TYPE_BRAIN: () => VIEW_TYPE_BRAIN,
   default: () => BrainCanvasPlugin
 });
 module.exports = __toCommonJS(main_exports);
 var import_obsidian = require("obsidian");
 var VIEW_TYPE_BRAIN = "brain-canvas-view";
-var DEFAULT_RELATIONSHIP_PROP = "parents";
-var DEFAULT_JUMP_PROP = "jumps";
-function extractLinkpath(value) {
-  if (typeof value !== "string") return null;
-  const m = value.match(/^\[\[([^\]]+)\]\]/);
-  if (m) return m[1];
-  if (!value.includes("{") && !value.includes(":")) return value;
-  return null;
-}
-function clamp(v, min, max) {
-  return Math.min(max, Math.max(min, v));
-}
 var DEFAULT_SETTINGS = {
   useCurvedLinks: true,
-  relationshipPropertyName: DEFAULT_RELATIONSHIP_PROP,
-  jumpPropertyName: DEFAULT_JUMP_PROP,
-  persistHistory: true,
-  maxNodesPerColumn: 6
+  parentPropertyName: "Folders"
 };
-var RelationshipCache = class {
-  constructor(app) {
-    this.map = /* @__PURE__ */ new Map();
-    this.app = app;
-  }
-  ensure(path) {
-    let r = this.map.get(path);
-    if (!r) {
-      r = { parents: /* @__PURE__ */ new Set(), children: /* @__PURE__ */ new Set(), jumps: /* @__PURE__ */ new Set() };
-      this.map.set(path, r);
-    }
-    return r;
-  }
-  rebuild(parentProp, jumpProp) {
-    this.map.clear();
-    const files = this.app.vault.getMarkdownFiles();
-    for (const file of files) {
-      this.update(file, parentProp, jumpProp);
-    }
-  }
-  readProp(fm, prop) {
-    let v = fm[prop];
-    if (v == null) return [];
-    if (!Array.isArray(v)) v = [v];
-    return v.map(extractLinkpath).filter((s) => !!s);
-  }
-  update(file, parentProp, jumpProp) {
-    var _a, _b, _c;
-    const old = this.map.get(file.path);
-    if (old) {
-      for (const p of old.parents) (_a = this.map.get(p)) == null ? void 0 : _a.children.delete(file.path);
-      for (const c of old.children) (_b = this.map.get(c)) == null ? void 0 : _b.parents.delete(file.path);
-      for (const j of old.jumps) (_c = this.map.get(j)) == null ? void 0 : _c.jumps.delete(file.path);
-      old.parents.clear();
-      old.children.clear();
-      old.jumps.clear();
-    }
-    const entry = this.ensure(file.path);
-    const cache = this.app.metadataCache.getFileCache(file);
-    const fm = cache == null ? void 0 : cache.frontmatter;
-    if (!fm) return;
-    for (const pname of this.readProp(fm, parentProp)) {
-      const dest = this.app.metadataCache.getFirstLinkpathDest(pname, file.path);
-      if (dest) {
-        entry.parents.add(dest.path);
-        this.ensure(dest.path).children.add(file.path);
-      }
-    }
-    for (const jname of this.readProp(fm, jumpProp)) {
-      const dest = this.app.metadataCache.getFirstLinkpathDest(jname, file.path);
-      if (dest) {
-        entry.jumps.add(dest.path);
-        this.ensure(dest.path).jumps.add(file.path);
-      }
-    }
-  }
-  getChildren(file) {
-    var _a, _b;
-    const paths = (_b = (_a = this.map.get(file.path)) == null ? void 0 : _a.children) != null ? _b : /* @__PURE__ */ new Set();
-    return [...paths].map((p) => this.app.vault.getAbstractFileByPath(p)).filter((f) => f instanceof import_obsidian.TFile);
-  }
-  getParents(file) {
-    var _a, _b;
-    const paths = (_b = (_a = this.map.get(file.path)) == null ? void 0 : _a.parents) != null ? _b : /* @__PURE__ */ new Set();
-    return [...paths].map((p) => this.app.vault.getAbstractFileByPath(p)).filter((f) => f instanceof import_obsidian.TFile);
-  }
-  getJumps(file) {
-    var _a, _b;
-    const paths = (_b = (_a = this.map.get(file.path)) == null ? void 0 : _a.jumps) != null ? _b : /* @__PURE__ */ new Set();
-    return [...paths].map((p) => this.app.vault.getAbstractFileByPath(p)).filter((f) => f instanceof import_obsidian.TFile);
-  }
-  isEmpty() {
-    return this.map.size === 0;
-  }
-};
-var BrainCanvasPlugin = class extends import_obsidian.Plugin {
-  constructor() {
-    super(...arguments);
-    this.view = null;
-  }
-  async onload() {
-    await this.loadSettings();
-    this.cache = new RelationshipCache(this.app);
-    this.app.workspace.onLayoutReady(() => {
-      var _a;
-      this.cache.rebuild(this.settings.relationshipPropertyName, this.settings.jumpPropertyName);
-      (_a = this.view) == null ? void 0 : _a.refreshActive();
-    });
-    this.registerView(VIEW_TYPE_BRAIN, (leaf) => this.view = new BrainCanvasView(leaf, this));
-    this.addRibbonIcon("network", "Open Brain Canvas", () => this.activateView());
-    this.registerEvent(
-      this.app.metadataCache.on("changed", (file) => {
-        var _a, _b;
-        this.cache.update(file, this.settings.relationshipPropertyName, this.settings.jumpPropertyName);
-        if (((_b = (_a = this.view) == null ? void 0 : _a.activeFile) == null ? void 0 : _b.path) === file.path) {
-          this.view.refreshActive();
-        }
-      })
-    );
-    this.registerEvent(
-      this.app.workspace.on("file-open", (file) => {
-        if (file && this.view) {
-          this.view.navigateTo(file, false);
-        }
-      })
-    );
-    this.registerEvent(this.app.metadataCache.on("resolve", () => {
-      var _a;
-      this.cache.rebuild(this.settings.relationshipPropertyName, this.settings.jumpPropertyName);
-      (_a = this.view) == null ? void 0 : _a.refreshActive();
-    }));
-    this.addCommand({ id: "open-brain-canvas", name: "Open Brain Canvas", callback: () => this.activateView() });
-    this.addCommand({ id: "create-jump", name: "Create jump to another thought", checkCallback: (checking) => {
-      const file = this.app.workspace.getActiveFile();
-      if (!file || !this.view) return false;
-      if (checking) return true;
-      new JumpSuggestModal(this.app, this, file).open();
-    } });
-    this.addCommand({
-      id: "create-child-note",
-      name: "Create new child note",
-      checkCallback: (checking) => {
-        const file = this.app.workspace.getActiveFile();
-        if (!file) return false;
-        if (checking) return true;
-        this.promptAndCreateLinked(file, "child");
-      }
-    });
-    this.addCommand({
-      id: "create-parent-note",
-      name: "Create new parent note",
-      checkCallback: (checking) => {
-        const file = this.app.workspace.getActiveFile();
-        if (!file) return false;
-        if (checking) return true;
-        this.promptAndCreateLinked(file, "parent");
-      }
-    });
-    this.addCommand({
-      id: "create-jump-note",
-      name: "Create new jump note",
-      checkCallback: (checking) => {
-        const file = this.app.workspace.getActiveFile();
-        if (!file) return false;
-        if (checking) return true;
-        this.promptAndCreateLinked(file, "jump");
-      }
-    });
-    this.addSettingTab(new BrainSettingTab(this.app, this));
-  }
-  onunload() {
-  }
-  async promptAndCreateLinked(source, kind) {
-    const modal = new NewNotePromptModal(this.app, async (name) => {
-      var _a, _b, _c;
-      if (!name.trim()) return;
-      const folder = (_b = (_a = source.parent) == null ? void 0 : _a.path) != null ? _b : "";
-      const path = folder ? `${folder}/${name}.md` : `${name}.md`;
-      const newFile = await this.app.vault.create(path, `---
-`);
-      if (kind === "parent") await this.addParent(source, newFile);
-      else if (kind === "child") await this.addChildNote(source, newFile);
-      else await this.addJump(source, newFile);
-      new import_obsidian.Notice(`Created ${kind}: ${name}`);
-      (_c = this.view) == null ? void 0 : _c.navigateTo(newFile, true);
-    });
-    modal.open();
-  }
-  async activateView() {
-    const { workspace } = this.app;
-    let leaf = null;
-    const existing = workspace.getLeavesOfType(VIEW_TYPE_BRAIN);
-    if (existing.length > 0) {
-      leaf = existing[0];
-    } else {
-      leaf = workspace.getRightLeaf(false);
-      if (leaf) {
-        await leaf.setViewState({ type: VIEW_TYPE_BRAIN, active: true });
-      }
-    }
-    if (leaf) {
-      workspace.revealLeaf(leaf);
-    }
-  }
-  async loadSettings() {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
-  }
-  async saveSettings() {
-    await this.saveData(this.settings);
-  }
-  get parentProp() {
-    var _a;
-    return ((_a = this.settings.relationshipPropertyName) == null ? void 0 : _a.trim()) || DEFAULT_RELATIONSHIP_PROP;
-  }
-  get jumpProp() {
-    var _a;
-    return ((_a = this.settings.jumpPropertyName) == null ? void 0 : _a.trim()) || DEFAULT_JUMP_PROP;
-  }
-  async modifyFrontMatter(file, fn) {
-    await this.app.fileManager.processFrontMatter(file, (fm) => fn(fm));
-  }
-  async addParent(child, parent) {
-    await this.modifyFrontMatter(child, (fm) => {
-      var _a;
-      let arr = (_a = fm[this.parentProp]) != null ? _a : [];
-      if (!Array.isArray(arr)) arr = [arr];
-      if (!arr.some((x) => extractLinkpath(x) === parent.basename)) {
-        arr.push(`[[${parent.basename}]]`);
-        fm[this.parentProp] = arr;
-      }
-    });
-  }
-  async removeParent(child, parent) {
-    await this.modifyFrontMatter(child, (fm) => {
-      let arr = fm[this.parentProp];
-      if (arr == null) return;
-      if (!Array.isArray(arr)) arr = [arr];
-      arr = arr.filter((x) => extractLinkpath(x) !== parent.basename);
-      if (arr.length === 0) delete fm[this.parentProp];
-      else fm[this.parentProp] = arr;
-    });
-  }
-  async addChildNote(parent, newChild) {
-    await this.addParent(newChild, parent);
-  }
-  async addJump(a, b) {
-    await this.modifyFrontMatter(a, (fm) => {
-      var _a;
-      let arr = (_a = fm[this.jumpProp]) != null ? _a : [];
-      if (!Array.isArray(arr)) arr = [arr];
-      if (!arr.some((x) => extractLinkpath(x) === b.basename)) {
-        arr.push(`[[${b.basename}]]`);
-        fm[this.jumpProp] = arr;
-      }
-    });
-  }
-  async removeJump(a, b) {
-    await this.modifyFrontMatter(a, (fm) => {
-      let arr = fm[this.jumpProp];
-      if (arr == null) return;
-      if (!Array.isArray(arr)) arr = [arr];
-      arr = arr.filter((x) => extractLinkpath(x) !== b.basename);
-      if (arr.length === 0) delete fm[this.jumpProp];
-      else fm[this.jumpProp] = arr;
-    });
-  }
-};
-var JumpSuggestModal = class extends import_obsidian.FuzzySuggestModal {
-  constructor(app, plugin, source) {
+function extractLinkpath(value) {
+  if (typeof value !== "string") return null;
+  let v = value.trim();
+  const m = v.match(/^\[\[(.*?)\]\]$/);
+  if (m) v = m[1];
+  v = v.split("|")[0].split("#")[0].trim();
+  return v || null;
+}
+var NewNoteModal = class extends import_obsidian.Modal {
+  constructor(app, suggestions, onSubmit) {
     super(app);
-    this.plugin = plugin;
-    this.source = source;
-    this.setPlaceholder("Search for a thought to create a jump\u2026");
+    this.value = "";
+    this.inputEl = null;
+    this.suggestions = suggestions;
+    this.onSubmit = onSubmit;
   }
-  getItems() {
-    return this.app.vault.getMarkdownFiles().filter((f) => f.path !== this.source.path);
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.createEl("h3", { text: "New note name" });
+    const listId = `brain-note-suggestions-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    if (this.suggestions.length > 0) {
+      const datalist = contentEl.createEl("datalist");
+      datalist.id = listId;
+      for (const s of this.suggestions) datalist.createEl("option", { value: s });
+    }
+    new import_obsidian.Setting(contentEl).addText((text) => {
+      this.inputEl = text.inputEl;
+      text.setPlaceholder("Type a new or existing note name");
+      if (this.suggestions.length > 0) {
+        text.inputEl.setAttribute("list", listId);
+      }
+      text.onChange((v) => this.value = v);
+      text.inputEl.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          this.value = text.inputEl.value;
+          this.commit();
+        }
+      });
+      window.setTimeout(() => text.inputEl.focus(), 0);
+    });
+    new import_obsidian.Setting(contentEl).addButton(
+      (b) => b.setButtonText("Create / Link").setCta().onClick(() => this.commit())
+    );
   }
-  getItemText(item) {
-    return item.basename;
+  commit() {
+    var _a, _b;
+    const name = ((_b = (_a = this.inputEl) == null ? void 0 : _a.value) != null ? _b : this.value).trim();
+    if (name) {
+      this.close();
+      this.onSubmit(name);
+    }
   }
-  async onChooseItem(item) {
-    await this.plugin.addJump(this.source, item);
-    new import_obsidian.Notice(`Created jump: ${this.source.basename} \u2194 ${item.basename}`);
+  onClose() {
+    this.contentEl.empty();
+    this.inputEl = null;
   }
 };
-var BrainCanvasView = class extends import_obsidian.ItemView {
+var BrainView = class extends import_obsidian.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
-    this.activeFile = null;
-    this.history = [];
-    this.historyLoaded = false;
-    this.historyIndex = -1;
-    this.zoom = 1;
-    this.panX = 0;
-    this.panY = 0;
-    this.svgLayer = null;
-    this.draggingLink = null;
-    this.panning = null;
+    this.currentFile = null;
+    this.pointEls = /* @__PURE__ */ new Map();
+    this.resizeObserver = null;
+    this.recentPaths = [];
+    this.historyLimit = 20;
+    this.drag = {
+      active: false,
+      sourcePath: "",
+      direction: "bottom",
+      line: null,
+      startX: 0,
+      startY: 0
+    };
     this.plugin = plugin;
   }
   getViewType() {
@@ -332,434 +114,511 @@ var BrainCanvasView = class extends import_obsidian.ItemView {
     return "Brain Canvas";
   }
   getIcon() {
-    return "network";
+    return "git-fork";
   }
   async onOpen() {
-    var _a;
-    const container = this.containerEl.children[1];
-    container.empty();
-    container.addClass("brain-canvas-root");
-    if (this.plugin.settings.persistHistory && !this.historyLoaded) {
-      const saved = this.plugin.__history;
-      if (saved && Array.isArray(saved.history)) {
-        this.history = saved.history;
-        this.historyIndex = (_a = saved.index) != null ? _a : -1;
-      }
-      this.historyLoaded = true;
+    const root = this.contentEl;
+    root.empty();
+    root.addClass("brain-root");
+    this.container = root.createDiv({ cls: "brain-canvas" });
+    const svgNS = "http://www.w3.org/2000/svg";
+    this.svg = document.createElementNS(svgNS, "svg");
+    this.svg.addClass("brain-svg");
+    this.container.appendChild(this.svg);
+    this.nodeLayer = this.container.createDiv({ cls: "brain-node-layer" });
+    this.historyLayer = this.container.createDiv({ cls: "brain-history" });
+    this.resizeObserver = new ResizeObserver(() => {
+      if (this.container.clientWidth > 0) this.render();
+    });
+    this.resizeObserver.observe(this.container);
+    const active = this.app.workspace.getActiveFile();
+    if (active && active.extension === "md") {
+      this.currentFile = active;
+      this.touchHistory(active);
     }
-    const toolbar = container.createDiv({ cls: "brain-toolbar" });
-    toolbar.createEl("button", { text: "\u2190 Back", cls: "brain-btn" }).onclick = () => this.goBack();
-    toolbar.createEl("button", { text: "Forward \u2192", cls: "brain-btn" }).onclick = () => this.goForward();
-    toolbar.createEl("button", { text: "+ Jump", cls: "brain-btn" }).onclick = () => {
-      if (this.activeFile) new JumpSuggestModal(this.app, this.plugin, this.activeFile).open();
-    };
-    toolbar.createEl("button", { text: "Fit", cls: "brain-btn" }).onclick = () => this.zoomToFit();
-    const crumbs = container.createDiv({ cls: "brain-breadcrumbs" });
-    this.viewportEl = container.createDiv({ cls: "brain-viewport" });
-    this.contentLayer = this.viewportEl.createDiv({ cls: "brain-content" });
-    this.registerDomEvent(this.viewportEl, "wheel", this.onWheel.bind(this), { passive: false });
-    this.registerDomEvent(this.viewportEl, "pointerdown", this.onViewportPointerDown.bind(this));
-    this.registerDomEvent(this.containerEl, "keydown", this.onkeydown.bind(this));
-    this.registerEvent(this.app.workspace.on("file-open", (file) => {
-      if (file) this.navigateTo(file, false);
-    }));
-    if (this.plugin.cache.isEmpty()) {
-      this.plugin.cache.rebuild(this.plugin.parentProp, this.plugin.jumpProp);
-    }
-    const current = this.app.workspace.getActiveFile();
-    if (current) {
-      await this.navigateTo(current, true);
-    } else {
-      const files = this.app.vault.getMarkdownFiles();
-      if (files.length > 0) {
-        await this.navigateTo(files[0], true);
-      }
-    }
+    this.registerEvent(
+      this.app.workspace.on("file-open", (file) => {
+        if (file && file.extension === "md") {
+          this.currentFile = file;
+          this.touchHistory(file);
+          this.render();
+        }
+      })
+    );
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", (leaf) => {
+        if (!leaf || leaf === this.leaf) return;
+        const view = leaf.view;
+        if (view instanceof import_obsidian.MarkdownView && view.file && view.file.extension === "md" && view.file !== this.currentFile) {
+          this.currentFile = view.file;
+          this.touchHistory(view.file);
+          this.render();
+        }
+      })
+    );
+    this.registerEvent(this.app.metadataCache.on("changed", () => this.render()));
+    this.container.addEventListener("mousemove", (e) => this.onMouseMove(e));
+    this.container.addEventListener("mouseup", (e) => this.onMouseUp(e));
+    this.container.addEventListener("dragover", (e) => e.preventDefault());
+    this.container.addEventListener("drop", (e) => this.onDrop(e));
+    this.app.workspace.onLayoutReady(() => {
+      window.requestAnimationFrame(() => this.render());
+    });
   }
   async onClose() {
-    if (this.plugin.settings.persistHistory) {
-      this.plugin.__history = {
-        history: this.history,
-        index: this.historyIndex
-      };
+    var _a;
+    (_a = this.resizeObserver) == null ? void 0 : _a.disconnect();
+    this.resizeObserver = null;
+    this.contentEl.empty();
+  }
+  /* --------------------- relationship lookups --------------------- */
+  getParents(file) {
+    var _a;
+    const fm = (_a = this.app.metadataCache.getFileCache(file)) == null ? void 0 : _a.frontmatter;
+    const prop = this.parentProp;
+    if (!fm || fm[prop] == null) return [];
+    let parents = fm[prop];
+    if (!Array.isArray(parents)) parents = [parents];
+    const out = [];
+    for (const p of parents) {
+      const lp = extractLinkpath(p);
+      if (!lp) continue;
+      const dest = this.app.metadataCache.getFirstLinkpathDest(lp, file.path);
+      if (dest) out.push(dest);
+    }
+    out.sort(
+      (a, b) => a.basename.localeCompare(b.basename, void 0, {
+        sensitivity: "base",
+        numeric: true
+      })
+    );
+    return out;
+  }
+  getChildren(file) {
+    const out = [];
+    for (const md of this.app.vault.getMarkdownFiles()) {
+      if (md.path === file.path) continue;
+      if (this.getParents(md).some((p) => p.path === file.path)) out.push(md);
+    }
+    out.sort(
+      (a, b) => a.basename.localeCompare(b.basename, void 0, {
+        sensitivity: "base",
+        numeric: true
+      })
+    );
+    return out;
+  }
+  getExistingNoteSuggestions(excludePath) {
+    var _a;
+    const files = this.app.vault.getMarkdownFiles().filter((f) => f.path !== excludePath);
+    const basenameCounts = /* @__PURE__ */ new Map();
+    for (const f of files) {
+      basenameCounts.set(f.basename, ((_a = basenameCounts.get(f.basename)) != null ? _a : 0) + 1);
+    }
+    const suggestions = files.map(
+      (f) => {
+        var _a2;
+        return ((_a2 = basenameCounts.get(f.basename)) != null ? _a2 : 0) > 1 ? f.path.replace(/\.md$/i, "") : f.basename;
+      }
+    );
+    suggestions.sort(
+      (a, b) => a.localeCompare(b, void 0, { sensitivity: "base", numeric: true })
+    );
+    return suggestions;
+  }
+  get parentProp() {
+    var _a;
+    return ((_a = this.plugin.settings.parentPropertyName) == null ? void 0 : _a.trim()) || "Folders";
+  }
+  resolveExistingNote(input, contextPath) {
+    var _a;
+    const raw = ((_a = extractLinkpath(input)) != null ? _a : input).trim();
+    if (!raw) return null;
+    const asPath = raw.endsWith(".md") ? raw : `${raw}.md`;
+    const byPath = this.app.vault.getAbstractFileByPath(asPath);
+    if (byPath instanceof import_obsidian.TFile && byPath.extension === "md") return byPath;
+    const byLink = this.app.metadataCache.getFirstLinkpathDest(raw, contextPath);
+    if (byLink && byLink.extension === "md") return byLink;
+    const rawNoExt = raw.replace(/\.md$/i, "");
+    if (rawNoExt !== raw) {
+      const byLinkNoExt = this.app.metadataCache.getFirstLinkpathDest(
+        rawNoExt,
+        contextPath
+      );
+      if (byLinkNoExt && byLinkNoExt.extension === "md") return byLinkNoExt;
+    }
+    return null;
+  }
+  async getOrCreateNoteFromInput(input, contextPath) {
+    var _a;
+    const existing = this.resolveExistingNote(input, contextPath);
+    if (existing) return existing;
+    const raw = ((_a = extractLinkpath(input)) != null ? _a : input).trim();
+    if (!raw) return null;
+    const path = raw.endsWith(".md") ? raw : `${raw}.md`;
+    const found = this.app.vault.getAbstractFileByPath(path);
+    if (found instanceof import_obsidian.TFile && found.extension === "md") return found;
+    return await this.app.vault.create(path, "");
+  }
+  /* --------------------- frontmatter mutations --------------------- */
+  async removeParent(child, parent) {
+    const prop = this.parentProp;
+    await this.app.fileManager.processFrontMatter(child, (fm) => {
+      let parents = fm[prop];
+      if (parents == null) return;
+      if (!Array.isArray(parents)) parents = [parents];
+      parents = parents.filter(
+        (p) => extractLinkpath(p) !== parent.basename
+      );
+      if (parents.length === 0) delete fm[prop];
+      else fm[prop] = parents;
+    });
+  }
+  async addParent(child, parent) {
+    const prop = this.parentProp;
+    await this.removeParent(parent, child);
+    await this.app.fileManager.processFrontMatter(child, (fm) => {
+      let parents = fm[prop];
+      if (parents == null) parents = [];
+      if (!Array.isArray(parents)) parents = [parents];
+      const link = `[[${parent.basename}]]`;
+      const already = parents.some(
+        (p) => extractLinkpath(p) === parent.basename
+      );
+      if (!already) parents.push(link);
+      fm[prop] = parents;
+    });
+  }
+  async createLinkedNote(name, asChild) {
+    if (!this.currentFile) return;
+    const newFile = await this.getOrCreateNoteFromInput(
+      name,
+      this.currentFile.path
+    );
+    if (!newFile) return;
+    if (asChild) await this.addParent(newFile, this.currentFile);
+    else await this.addParent(this.currentFile, newFile);
+    this.render();
+  }
+  /* --------------------- recent history --------------------- */
+  touchHistory(file) {
+    if (file.extension !== "md") return;
+    this.recentPaths = this.recentPaths.filter((p) => p !== file.path);
+    this.recentPaths.push(file.path);
+    if (this.recentPaths.length > this.historyLimit) {
+      this.recentPaths = this.recentPaths.slice(-this.historyLimit);
     }
   }
-  refreshActive() {
-    if (this.activeFile) this.render(this.activeFile);
-  }
-  async navigateTo(file, push = true) {
-    if (push && this.history.length > 0 && this.history[this.historyIndex] === file.path) {
-    } else if (push) {
-      this.history = this.history.slice(0, this.historyIndex + 1);
-      this.history.push(file.path);
-      this.historyIndex = this.history.length - 1;
+  getRecentFiles() {
+    const out = [];
+    for (const path of this.recentPaths) {
+      const f = this.app.vault.getAbstractFileByPath(path);
+      if (f instanceof import_obsidian.TFile && f.extension === "md") out.push(f);
     }
-    if (this.plugin.settings.persistHistory) {
-      this.plugin.__history = {
-        history: this.history,
-        index: this.historyIndex
-      };
+    return out;
+  }
+  renderHistory() {
+    if (!this.historyLayer) return;
+    this.historyLayer.empty();
+    const files = this.getRecentFiles();
+    if (files.length === 0) {
+      this.historyLayer.style.display = "none";
+      return;
     }
-    this.activeFile = file;
-    await this.render(file);
-    this.updateHistoryButtons();
-  }
-  updateHistoryButtons() {
-    const backBtn = this.containerEl.querySelector(".brain-btn");
-    const fwdBtn = backBtn == null ? void 0 : backBtn.nextElementSibling;
-    if (backBtn) backBtn.style.opacity = this.historyIndex > 0 ? "1" : "0.4";
-    if (fwdBtn) fwdBtn.style.opacity = this.historyIndex < this.history.length - 1 ? "1" : "0.4";
-  }
-  goBack() {
-    if (this.historyIndex <= 0) return;
-    this.historyIndex--;
-    const f = this.app.vault.getAbstractFileByPath(this.history[this.historyIndex]);
-    if (f instanceof import_obsidian.TFile) {
-      this.activeFile = f;
-      this.render(f);
-      this.updateHistoryButtons();
-    }
-  }
-  goForward() {
-    if (this.historyIndex >= this.history.length - 1) return;
-    this.historyIndex++;
-    const f = this.app.vault.getAbstractFileByPath(this.history[this.historyIndex]);
-    if (f instanceof import_obsidian.TFile) {
-      this.activeFile = f;
-      this.render(f);
-      this.updateHistoryButtons();
-    }
-  }
-  async render(file) {
-    this.activeFile = file;
-    const layer = this.contentLayer;
-    layer.empty();
-    const parents = this.plugin.cache.getParents(file);
-    const children = this.plugin.cache.getChildren(file);
-    const jumps = this.plugin.cache.getJumps(file);
-    const crumbs = this.containerEl.querySelector(".brain-breadcrumbs");
-    if (crumbs) {
-      crumbs.empty();
-      const path = file.path.split("/");
-      path.forEach((part, i) => {
-        if (i > 0) crumbs.appendText(" \u203A ");
-        const span = crumbs.createEl("span");
-        span.textContent = part;
-        if (i === path.length - 1) span.style.fontWeight = "bold";
+    this.historyLayer.style.display = "block";
+    const row = this.historyLayer.createDiv({ cls: "brain-history-row" });
+    for (const file of files) {
+      const item = row.createDiv({
+        cls: "brain-history-item",
+        text: file.basename
       });
+      item.dataset.path = file.path;
+      item.addEventListener("click", () => this.openNote(file));
     }
-    const parentRow = layer.createDiv({ cls: "brain-row brain-row--parents" });
-    parents.forEach((p) => parentRow.appendChild(this.makeNode(p, "parent")));
-    const activeRow = layer.createDiv({ cls: "brain-row brain-row--active" });
-    const activeNode = this.makeNode(file, "active");
-    activeRow.appendChild(activeNode);
-    const jumpRow = layer.createDiv({ cls: "brain-row brain-row--jumps" });
-    jumps.forEach((j) => jumpRow.appendChild(this.makeNode(j, "jump")));
-    const childRow = layer.createDiv({ cls: "brain-row brain-row--children" });
-    children.forEach((c) => childRow.appendChild(this.makeNode(c, "child")));
-    this.drawLinks(parents, children, jumps, activeNode);
-    this.applyTransform();
   }
-  makeNode(file, kind) {
-    const node = document.createElement("div");
-    node.className = `brain-node brain-node--${kind}`;
+  /* --------------------- rendering --------------------- */
+  render() {
+    if (!this.svg || !this.nodeLayer) return;
+    this.nodeLayer.empty();
+    while (this.svg.firstChild) this.svg.removeChild(this.svg.firstChild);
+    this.pointEls.clear();
+    this.renderHistory();
+    if (!this.currentFile) {
+      this.nodeLayer.createDiv({
+        cls: "brain-empty",
+        text: "Open a markdown note to see its brain."
+      });
+      return;
+    }
+    const W = this.container.clientWidth;
+    const cx = W / 2;
+    const topPadding = 56;
+    const parentToCenterGap = 95;
+    const centerToChildGap = 90;
+    const parentsY = topPadding;
+    const centerY = parentsY + parentToCenterGap;
+    const childrenY = centerY + centerToChildGap;
+    const parents = this.getParents(this.currentFile);
+    const children = this.getChildren(this.currentFile);
+    this.makeNode(this.currentFile, cx, centerY, true);
+    this.layoutRow(parents, W, parentsY);
+    this.layoutChildrenTwoColumns(children, W, childrenY);
+    window.requestAnimationFrame(() => this.drawLinks(parents, children));
+  }
+  layoutRow(files, W, y) {
+    const n = files.length;
+    if (n === 0) return;
+    const gap = W / (n + 1);
+    files.forEach((f, i) => {
+      this.makeNode(f, gap * (i + 1), y, false);
+    });
+  }
+  layoutChildrenTwoColumns(files, W, startY) {
+    const n = files.length;
+    if (n === 0) return;
+    const cx = W / 2;
+    const colOffset = Math.min(W / 4, 180);
+    const leftX = cx - colOffset;
+    const rightX = cx + colOffset;
+    const rowGap = 55;
+    files.forEach((f, i) => {
+      const col = i % 2;
+      const rowIndex = Math.floor(i / 2);
+      const x = col === 0 ? leftX : rightX;
+      const y = startY + rowIndex * rowGap;
+      this.makeNode(f, x, y, false);
+    });
+  }
+  makeNode(file, x, y, central) {
+    const node = this.nodeLayer.createDiv({
+      cls: "brain-node" + (central ? " brain-central" : "")
+    });
     node.dataset.path = file.path;
-    const label = node.createEl("span", { cls: "brain-label", text: file.basename });
-    if (kind === "active") label.style.fontWeight = "700";
-    node.addEventListener("pointerenter", (e) => {
-      this.app.workspace.trigger("hover-link", {
-        event: e,
-        source: "obsidian-brain",
-        hoverEl: node,
-        targetText: file.basename,
-        sourcePath: file.path
-      });
+    node.style.left = `${x}px`;
+    node.style.top = `${y}px`;
+    const hasParents = this.getParents(file).length > 0;
+    const hasChildren = this.getChildren(file).length > 0;
+    const top = node.createDiv({
+      cls: "brain-point brain-point-top" + (hasParents ? " brain-point-connected" : "")
     });
-    node.addEventListener("click", (e) => {
-      if (e.shiftKey) return;
-      this.navigateTo(file, true);
+    top.dataset.path = file.path;
+    top.dataset.direction = "top";
+    this.pointEls.set(`${file.path}|top`, top);
+    const isMobile = import_obsidian.Platform.isMobile;
+    const truncateAt = 18;
+    const needsTruncation = !central && isMobile && file.basename.length > truncateAt;
+    const displayName = needsTruncation ? file.basename.substring(0, truncateAt) + "\u2026" : file.basename;
+    const label = node.createDiv({
+      cls: "brain-label",
+      text: displayName,
+      attr: { "data-fullname": file.basename }
     });
-    node.addEventListener("dblclick", () => {
-      this.app.workspace.getLeaf().openFile(file);
+    label.addEventListener("click", () => this.openNote(file));
+    const bottom = node.createDiv({
+      cls: "brain-point brain-point-bottom" + (hasChildren ? " brain-point-connected" : "")
     });
-    node.addEventListener("contextmenu", (e) => {
-      const menu = new import_obsidian.Menu();
-      menu.addItem((item) => item.setTitle("Open").setIcon("file-text").onClick(() => this.app.workspace.getLeaf().openFile(file)));
-      menu.addItem((item) => item.setTitle("Navigate here").setIcon("arrow-right").onClick(() => this.navigateTo(file, true)));
-      menu.addSeparator();
-      if (kind === "parent") menu.addItem((item) => item.setTitle("Remove parent link").setIcon("unlink").onClick(async () => {
-        if (this.activeFile) await this.plugin.removeParent(this.activeFile, file);
-      }));
-      if (kind === "child") menu.addItem((item) => item.setTitle("Remove child link").setIcon("unlink").onClick(async () => {
-        if (this.activeFile) await this.plugin.removeParent(file, this.activeFile);
-      }));
-      if (kind === "jump") menu.addItem((item) => item.setTitle("Remove jump").setIcon("unlink").onClick(async () => {
-        if (this.activeFile) await this.plugin.removeJump(this.activeFile, file);
-      }));
-      menu.showAtMouseEvent(e);
+    bottom.dataset.path = file.path;
+    bottom.dataset.direction = "bottom";
+    this.pointEls.set(`${file.path}|bottom`, bottom);
+    top.addEventListener("mousedown", (e) => this.startDrag(e, file, "top"));
+    bottom.addEventListener(
+      "mousedown",
+      (e) => this.startDrag(e, file, "bottom")
+    );
+  }
+  /** Open a note in a real editor pane (never on top of the canvas). */
+  openNote(file) {
+    var _a;
+    const { workspace } = this.app;
+    const mdLeaves = workspace.getLeavesOfType("markdown");
+    let target = (_a = mdLeaves.find((l) => l !== this.leaf)) != null ? _a : null;
+    if (!target) target = workspace.getLeaf("split", "vertical");
+    target.openFile(file).then(() => {
+      this.currentFile = file;
+      this.touchHistory(file);
+      this.render();
     });
-    if (kind === "active") {
-      node.appendChild(this.makePoint(file, "parent"));
-      node.appendChild(this.makePoint(file, "child"));
-      node.appendChild(this.makePoint(file, "jump-left"));
-      node.appendChild(this.makePoint(file, "jump-right"));
+  }
+  pointCenter(path, dir) {
+    const el = this.pointEls.get(`${path}|${dir}`);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const cr = this.container.getBoundingClientRect();
+    return {
+      x: r.left - cr.left + r.width / 2,
+      y: r.top - cr.top + r.height / 2
+    };
+  }
+  drawLinks(parents, children) {
+    if (!this.currentFile) return;
+    const center = this.currentFile;
+    for (const c of children) {
+      const a = this.pointCenter(center.path, "bottom");
+      const b = this.pointCenter(c.path, "top");
+      if (a && b) this.drawLine(a.x, a.y, b.x, b.y);
     }
-    return node;
+    for (const p of parents) {
+      const a = this.pointCenter(p.path, "bottom");
+      const b = this.pointCenter(center.path, "top");
+      if (a && b) this.drawLine(a.x, a.y, b.x, b.y);
+    }
   }
-  makePoint(source, kind) {
-    const pt = document.createElement("div");
-    pt.className = `brain-point brain-point--${kind}`;
-    pt.dataset.kind = kind;
-    pt.title = kind.startsWith("jump") ? "Drag to create a jump" : `Drag to create a ${kind}`;
-    pt.addEventListener("pointerdown", (e) => {
-      e.stopPropagation();
-      this.startDragLink(e, source, kind);
-    });
-    return pt;
+  drawLine(x1, y1, x2, y2) {
+    const ns = "http://www.w3.org/2000/svg";
+    if (!this.plugin.settings.useCurvedLinks) {
+      const line = document.createElementNS(ns, "line");
+      line.setAttribute("x1", String(x1));
+      line.setAttribute("y1", String(y1));
+      line.setAttribute("x2", String(x2));
+      line.setAttribute("y2", String(y2));
+      line.addClass("brain-link");
+      this.svg.appendChild(line);
+      return;
+    }
+    const dy = (y2 - y1) * 0.5;
+    const cx1 = x1;
+    const cy1 = y1 + dy;
+    const cx2 = x2;
+    const cy2 = y2 - dy;
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute(
+      "d",
+      `M ${x1} ${y1} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${x2} ${y2}`
+    );
+    path.addClass("brain-link");
+    this.svg.appendChild(path);
   }
-  startDragLink(e, source, kind) {
+  /* --------------------- connection-point dragging --------------------- */
+  startDrag(e, file, dir) {
     e.preventDefault();
     e.stopPropagation();
-    const rect = e.currentTarget.getBoundingClientRect();
-    const startX = rect.left + rect.width / 2;
-    const startY = rect.top + rect.height / 2;
-    const svg = this.ensureDragSvg();
-    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
-    line.setAttribute("x1", String(startX));
-    line.setAttribute("y1", String(startY));
-    line.setAttribute("x2", String(startX));
-    line.setAttribute("y2", String(startY));
-    line.setAttribute("class", kind.startsWith("jump") ? "brain-link brain-link--jump" : "brain-link brain-link--hierarchy");
-    svg.appendChild(line);
-    this.draggingLink = { source, kind, lineEl: line, pointerId: e.pointerId };
-    const move = (ev) => this.onLinkDragMove(ev);
-    const up = (ev) => {
-      this.onLinkDragEnd(ev);
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
+    const start = this.pointCenter(file.path, dir);
+    if (!start) return;
+    const ns = "http://www.w3.org/2000/svg";
+    const line = document.createElementNS(ns, "line");
+    line.addClass("brain-link", "brain-link-temp");
+    line.setAttribute("x1", String(start.x));
+    line.setAttribute("y1", String(start.y));
+    line.setAttribute("x2", String(start.x));
+    line.setAttribute("y2", String(start.y));
+    this.svg.appendChild(line);
+    this.drag = {
+      active: true,
+      sourcePath: file.path,
+      direction: dir,
+      line,
+      startX: start.x,
+      startY: start.y
     };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
   }
-  ensureDragSvg() {
-    let svg = this.viewportEl.querySelector(":scope > .brain-drag-svg");
-    if (!svg) {
-      svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.classList.add("brain-drag-svg");
-      svg.style.position = "absolute";
-      svg.style.top = "0";
-      svg.style.left = "0";
-      svg.style.width = "100%";
-      svg.style.height = "100%";
-      svg.style.pointerEvents = "none";
-      svg.style.zIndex = "1000";
-      svg.style.overflow = "visible";
-      this.viewportEl.appendChild(svg);
-    }
-    return svg;
+  onMouseMove(e) {
+    if (!this.drag.active || !this.drag.line) return;
+    const cr = this.container.getBoundingClientRect();
+    this.drag.line.setAttribute("x2", String(e.clientX - cr.left));
+    this.drag.line.setAttribute("y2", String(e.clientY - cr.top));
   }
-  onLinkDragMove(e) {
+  onMouseUp(e) {
     var _a;
-    if (!this.draggingLink) return;
-    const { lineEl } = this.draggingLink;
-    const viewportRect = this.viewportEl.getBoundingClientRect();
-    const localX = e.clientX - viewportRect.left;
-    const localY = e.clientY - viewportRect.top;
-    lineEl.setAttribute("x2", String(localX));
-    lineEl.setAttribute("y2", String(localY));
-    lineEl.style.display = "none";
-    const overEl = (_a = document.elementFromPoint(e.clientX, e.clientY)) == null ? void 0 : _a.closest(".brain-node");
-    lineEl.style.display = "";
-    this.containerEl.querySelectorAll(".brain-drop-target").forEach(
-      (el) => el.classList.remove("brain-drop-target")
-    );
-    overEl == null ? void 0 : overEl.classList.add("brain-drop-target");
-  }
-  async onLinkDragEnd(e) {
-    var _a;
-    if (!this.draggingLink) return;
-    const { source, kind, lineEl } = this.draggingLink;
-    lineEl.remove();
-    this.containerEl.querySelectorAll(".brain-drop-target").forEach(
-      (el) => el.classList.remove("brain-drop-target")
-    );
-    const overEl = (_a = document.elementFromPoint(e.clientX, e.clientY)) == null ? void 0 : _a.closest(".brain-node");
-    if (overEl) {
-      const targetPath = overEl.dataset.path;
-      const target = targetPath ? this.app.vault.getAbstractFileByPath(targetPath) : null;
-      if (target instanceof import_obsidian.TFile && target.path !== source.path) {
-        if (kind === "parent")
-          await this.plugin.addParent(source, target);
-        else if (kind === "child")
-          await this.plugin.addParent(target, source);
-        else
-          await this.plugin.addJump(source, target);
-        new import_obsidian.Notice(`Linked: ${source.basename} \u2192 ${target.basename}`);
-      }
+    const d = this.drag;
+    if (!d.active) return;
+    this.drag.active = false;
+    if (d.line) {
+      this.svg.removeChild(d.line);
+      this.drag.line = null;
     }
-    const dragSvg = this.viewportEl.querySelector(":scope > .brain-drag-svg");
-    if (dragSvg && !dragSvg.hasChildNodes()) dragSvg.remove();
-    this.draggingLink = null;
-  }
-  ensureSvg() {
-    if (this.svgLayer && this.contentLayer.contains(this.svgLayer)) return this.svgLayer;
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.classList.add("brain-svg-layer");
-    svg.style.position = "absolute";
-    svg.style.top = "0";
-    svg.style.left = "0";
-    svg.style.width = "100%";
-    svg.style.height = "100%";
-    svg.style.pointerEvents = "none";
-    svg.style.overflow = "visible";
-    this.contentLayer.insertBefore(svg, this.contentLayer.firstChild);
-    this.svgLayer = svg;
-    return svg;
-  }
-  drawLinks(parents, children, jumps, activeNode) {
-    const svg = this.ensureSvg();
-    while (svg.firstChild) svg.removeChild(svg.firstChild);
-    const activeRect = activeNode.getBoundingClientRect();
-    const layerRect = this.contentLayer.getBoundingClientRect();
-    const toLocal = (clientX, clientY) => ({
-      x: (clientX - layerRect.left) / this.zoom,
-      y: (clientY - layerRect.top) / this.zoom
-    });
-    const ac = toLocal(activeRect.left + activeRect.width / 2, activeRect.top + activeRect.height / 2);
-    const drawTo = (targetEl, className, isJump, index, total) => {
-      if (!targetEl) return;
-      const tr = targetEl.getBoundingClientRect();
-      const tc = toLocal(tr.left + tr.width / 2, tr.top + tr.height / 2);
-      if (this.plugin.settings.useCurvedLinks) {
-        const dx = tc.x - ac.x;
-        const dy = tc.y - ac.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        const midX = (ac.x + tc.x) / 2;
-        const midY = (ac.y + tc.y) / 2;
-        const side = index % 2 === 0 ? 1 : -1;
-        const curveStrength = isJump ? dist * 0.2 : dist * 0.08;
-        const spread = total > 1 ? (index - (total - 1) / 2) / total : 0;
-        const offset = curveStrength * side + spread * 30;
-        const cx = midX + -dy / dist * offset;
-        const cy = midY + dx / dist * offset;
-        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        path.setAttribute("d", `M ${ac.x} ${ac.y} Q ${cx} ${cy} ${tc.x} ${tc.y}`);
-        path.setAttribute("class", `brain-link ${className}`);
-        svg.appendChild(path);
-      } else {
-        const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
-        line.setAttribute("x1", String(ac.x));
-        line.setAttribute("y1", String(ac.y));
-        line.setAttribute("x2", String(tc.x));
-        line.setAttribute("y2", String(tc.y));
-        line.setAttribute("class", `brain-link ${className}`);
-        svg.appendChild(line);
-      }
-    };
-    parents.forEach(
-      (p, i) => drawTo(this.contentLayer.querySelector(`[data-path="${CSS.escape(p.path)}"]`), "brain-link--hierarchy", false, i, parents.length)
+    if (!this.currentFile) return;
+    const source = this.app.vault.getAbstractFileByPath(d.sourcePath);
+    if (!(source instanceof import_obsidian.TFile)) return;
+    const targetEl = (_a = e.target) == null ? void 0 : _a.closest(
+      ".brain-node, .brain-history-item"
     );
-    children.forEach(
-      (c, i) => drawTo(this.contentLayer.querySelector(`[data-path="${CSS.escape(c.path)}"]`), "brain-link--hierarchy", false, i, children.length)
-    );
-    jumps.forEach(
-      (j, i) => drawTo(this.contentLayer.querySelector(`[data-path="${CSS.escape(j.path)}"]`), "brain-link--jump", true, i, jumps.length)
-    );
-  }
-  applyTransform() {
-    this.contentLayer.style.transform = `translate(${this.panX}px, ${this.panY}px) scale(${this.zoom})`;
-  }
-  onWheel(e) {
-    e.preventDefault();
-    const rect = this.viewportEl.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-    const delta = -e.deltaY * 1e-3;
-    const newZoom = clamp(this.zoom * (1 + delta), 0.2, 4);
-    const ratio = newZoom / this.zoom;
-    this.panX = mx - (mx - this.panX) * ratio;
-    this.panY = my - (my - this.panY) * ratio;
-    this.zoom = newZoom;
-    this.applyTransform();
-  }
-  onViewportPointerDown(e) {
-    if (e.target.closest(".brain-node") || e.target.closest(".brain-point")) return;
-    this.panning = { startX: e.clientX, startY: e.clientY, panX: this.panX, panY: this.panY, pointerId: e.pointerId };
-    this.viewportEl.setPointerCapture(e.pointerId);
-    const move = (ev) => {
-      if (!this.panning) return;
-      this.panX = this.panning.panX + (ev.clientX - this.panning.startX);
-      this.panY = this.panning.panY + (ev.clientY - this.panning.startY);
-      this.applyTransform();
-    };
-    const up = () => {
-      this.panning = null;
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-  }
-  zoomToFit() {
-    this.zoom = 1;
-    this.panX = 0;
-    this.panY = 0;
-    this.applyTransform();
-  }
-  async onkeydown(e) {
-    if (!this.activeFile) return;
-    const parents = this.plugin.cache.getParents(this.activeFile);
-    const children = this.plugin.cache.getChildren(this.activeFile);
-    const jumps = this.plugin.cache.getJumps(this.activeFile);
-    switch (e.key) {
-      case "ArrowUp":
-        if (parents.length) await this.navigateTo(parents[0], true);
-        e.preventDefault();
-        break;
-      case "ArrowDown":
-        if (children.length) await this.navigateTo(children[0], true);
-        e.preventDefault();
-        break;
-      case "ArrowLeft":
-      case "ArrowRight":
-        if (jumps.length) await this.navigateTo(jumps[0], true);
-        e.preventDefault();
-        break;
-      case "Enter":
-        if (this.activeFile) this.app.workspace.getLeaf().openFile(this.activeFile);
-        e.preventDefault();
-        break;
-      case "Backspace":
-        this.goBack();
-        e.preventDefault();
-        break;
-      case "/":
-      case "k":
-        if (e.ctrlKey || e.metaKey || e.key === "/") {
-          new QuickNavModal(this.app, this).open();
-          e.preventDefault();
+    if (targetEl && targetEl.dataset.path) {
+      const destPath = targetEl.dataset.path;
+      if (destPath !== source.path) {
+        const dest = this.app.vault.getAbstractFileByPath(destPath);
+        if (dest instanceof import_obsidian.TFile) {
+          const op = d.direction === "bottom" ? this.addParent(dest, source) : this.addParent(source, dest);
+          op.then(() => this.render());
         }
-        break;
+      }
+      return;
+    }
+    const suggestions = this.getExistingNoteSuggestions(source.path);
+    new NewNoteModal(this.app, suggestions, async (name) => {
+      var _a2;
+      const asChild = d.direction === "bottom";
+      if (d.sourcePath === ((_a2 = this.currentFile) == null ? void 0 : _a2.path)) {
+        await this.createLinkedNote(name, asChild);
+      } else {
+        const nf = await this.getOrCreateNoteFromInput(name, source.path);
+        if (!nf) return;
+        if (asChild) await this.addParent(nf, source);
+        else await this.addParent(source, nf);
+        this.render();
+      }
+    }).open();
+  }
+  /* --------------------- drop file from explorer --------------------- */
+  async onDrop(e) {
+    var _a, _b;
+    e.preventDefault();
+    if (!this.currentFile) return;
+    const dm = this.app.dragManager;
+    let file = null;
+    if (((_a = dm == null ? void 0 : dm.draggable) == null ? void 0 : _a.file) instanceof import_obsidian.TFile) file = dm.draggable.file;
+    if (!file) {
+      const text = (_b = e.dataTransfer) == null ? void 0 : _b.getData("text/plain");
+      const lp = text ? extractLinkpath(text) || text : null;
+      if (lp) {
+        const dest = this.app.metadataCache.getFirstLinkpathDest(lp, "");
+        if (dest) file = dest;
+      }
+    }
+    if (file && file.extension === "md" && file.path !== this.currentFile.path) {
+      await this.addParent(file, this.currentFile);
+      this.render();
     }
   }
 };
-var QuickNavModal = class extends import_obsidian.FuzzySuggestModal {
-  constructor(app, view) {
-    super(app);
-    this.view = view;
-    this.setPlaceholder("Jump to thought\u2026");
+var BrainCanvasPlugin = class extends import_obsidian.Plugin {
+  async onload() {
+    await this.loadSettings();
+    this.registerView(VIEW_TYPE_BRAIN, (leaf) => new BrainView(leaf, this));
+    this.addRibbonIcon("git-fork", "Open Brain Canvas", () => this.activateView());
+    this.addCommand({
+      id: "open-brain-canvas",
+      name: "Open Brain Canvas",
+      callback: () => this.activateView()
+    });
+    this.addSettingTab(new BrainCanvasSettingTab(this.app, this));
   }
-  getItems() {
-    return this.app.vault.getMarkdownFiles();
+  async onunload() {
+    this.app.workspace.detachLeavesOfType(VIEW_TYPE_BRAIN);
   }
-  getItemText(item) {
-    return item.basename;
+  async loadSettings() {
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
   }
-  onChooseItem(item) {
-    this.view.navigateTo(item, true);
+  async saveSettings() {
+    await this.saveData(this.settings);
+  }
+  /** Re-render every open Brain Canvas view (used after a setting changes). */
+  refreshViews() {
+    this.app.workspace.getLeavesOfType(VIEW_TYPE_BRAIN).forEach((leaf) => {
+      const view = leaf.view;
+      if (view instanceof BrainView) view.render();
+    });
+  }
+  async activateView() {
+    const { workspace } = this.app;
+    let leaf = workspace.getLeavesOfType(VIEW_TYPE_BRAIN)[0];
+    if (!leaf) {
+      leaf = workspace.getLeaf(true);
+      await leaf.setViewState({ type: VIEW_TYPE_BRAIN, active: true });
+    }
+    workspace.revealLeaf(leaf);
   }
 };
-var BrainSettingTab = class extends import_obsidian.PluginSettingTab {
+var BrainCanvasSettingTab = class extends import_obsidian.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
@@ -767,58 +626,23 @@ var BrainSettingTab = class extends import_obsidian.PluginSettingTab {
   display() {
     const { containerEl } = this;
     containerEl.empty();
-    containerEl.createEl("h2", { text: "Brain Canvas Settings" });
-    new import_obsidian.Setting(containerEl).setName("Parent/child property name").setDesc("Frontmatter property for parent links.").addText((t) => t.setValue(this.plugin.settings.relationshipPropertyName).onChange(async (v) => {
-      this.plugin.settings.relationshipPropertyName = v.trim() || DEFAULT_RELATIONSHIP_PROP;
-      await this.plugin.saveSettings();
-      this.plugin.cache.rebuild(this.plugin.parentProp, this.plugin.jumpProp);
-    }));
-    new import_obsidian.Setting(containerEl).setName("Jump property name").setDesc("Frontmatter property for jump links.").addText((t) => t.setValue(this.plugin.settings.jumpPropertyName).onChange(async (v) => {
-      this.plugin.settings.jumpPropertyName = v.trim() || DEFAULT_JUMP_PROP;
-      await this.plugin.saveSettings();
-      this.plugin.cache.rebuild(this.plugin.parentProp, this.plugin.jumpProp);
-    }));
-    new import_obsidian.Setting(containerEl).setName("Use curved links").setDesc("Curves vs straight lines (visual only).").addToggle((t) => t.setValue(this.plugin.settings.useCurvedLinks).onChange(async (v) => {
-      var _a;
-      this.plugin.settings.useCurvedLinks = v;
-      await this.plugin.saveSettings();
-      (_a = this.plugin.view) == null ? void 0 : _a.refreshActive();
-    }));
-    new import_obsidian.Setting(containerEl).setName("Persist navigation history").setDesc("Keep back/forward across restarts.").addToggle((t) => t.setValue(this.plugin.settings.persistHistory).onChange(async (v) => {
-      this.plugin.settings.persistHistory = v;
-      await this.plugin.saveSettings();
-    }));
-  }
-};
-var NewNotePromptModal = class extends import_obsidian.Modal {
-  constructor(app, onConfirm) {
-    super(app);
-    this.noteName = "";
-    this.onConfirm = onConfirm;
-  }
-  onOpen() {
-    const { contentEl } = this;
-    contentEl.createEl("h2", { text: "Create new linked note" });
-    const input = contentEl.createEl("input", { type: "text", placeholder: "Note name\u2026" });
-    input.style.width = "100%";
-    input.style.padding = "6px";
-    input.style.marginBottom = "12px";
-    input.focus();
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        this.noteName = input.value;
-        this.onConfirm(this.noteName);
-        this.close();
-      }
-    });
-    const btn = contentEl.createEl("button", { text: "Create" });
-    btn.onclick = () => {
-      this.noteName = input.value;
-      this.onConfirm(this.noteName);
-      this.close();
-    };
-  }
-  onClose() {
-    this.contentEl.empty();
+    new import_obsidian.Setting(containerEl).setName("Parent property name").setDesc(
+      "Frontmatter property used to store parent links (wikilinks). Default: Folders"
+    ).addText(
+      (text) => text.setValue(this.plugin.settings.parentPropertyName).onChange(async (value) => {
+        this.plugin.settings.parentPropertyName = value.trim() || "Folders";
+        await this.plugin.saveSettings();
+        this.plugin.refreshViews();
+      })
+    );
+    new import_obsidian.Setting(containerEl).setName("Curved links").setDesc(
+      "Draw connections as smooth B\xE9zier curves. Turn off for straight lines."
+    ).addToggle(
+      (toggle) => toggle.setValue(this.plugin.settings.useCurvedLinks).onChange(async (value) => {
+        this.plugin.settings.useCurvedLinks = value;
+        await this.plugin.saveSettings();
+        this.plugin.refreshViews();
+      })
+    );
   }
 };

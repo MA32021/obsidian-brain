@@ -2,9 +2,9 @@
   "id": "brain-canvas",
   "name": "Brain Canvas",
   "version": "1.0.0",
-  "minAppVersion": "1.4.0",
-  "description": "A The Brain-style canvas where notes are linked through a configurable frontmatter relationship property.",
-  "author": "You",
-  "authorUrl": "https://example.com",
+  "minAppVersion": "1.0.0",
+  "description": "TheBrain-inspired plex view with parents, children, and jump links.",
+  "author": "MA32021",
+  "authorUrl": "https://github.com/MA32021",
   "isDesktopOnly": false
 }

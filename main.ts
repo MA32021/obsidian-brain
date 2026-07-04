@@ -6,10 +6,12 @@ export const VIEW_TYPE_BRAIN = "brain-canvas-view";
 
 interface BrainCanvasSettings {
 	useCurvedLinks: boolean;
+	parentPropertyName: string;
 }
 
 const DEFAULT_SETTINGS: BrainCanvasSettings = {
 	useCurvedLinks: true,
+	parentPropertyName: "Folders",
 };
 
 /* ------------------------- helpers ------------------------- */
@@ -224,8 +226,9 @@ export class BrainView extends ItemView {
 
 	private getParents(file: TFile): TFile[] {
 		const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
-		if (!fm || fm.parents == null) return [];
-		let parents = fm.parents;
+		const prop = this.parentProp;
+		if (!fm || (fm as any)[prop] == null) return [];
+		let parents = (fm as any)[prop];
 		if (!Array.isArray(parents)) parents = [parents];
 
 		const out: TFile[] = [];
@@ -282,6 +285,10 @@ export class BrainView extends ItemView {
 		return suggestions;
 	}
 
+	private get parentProp(): string {
+		return this.plugin.settings.parentPropertyName?.trim() || "Folders";
+	}
+
 	private resolveExistingNote(input: string, contextPath: string): TFile | null {
 		const raw = (extractLinkpath(input) ?? input).trim();
 		if (!raw) return null;
@@ -325,23 +332,26 @@ export class BrainView extends ItemView {
 	/* --------------------- frontmatter mutations --------------------- */
 
 	private async removeParent(child: TFile, parent: TFile) {
+		const prop = this.parentProp;
 		await this.app.fileManager.processFrontMatter(child, (fm) => {
-			let parents = fm.parents;
+			let parents = (fm as any)[prop];
 			if (parents == null) return;
 			if (!Array.isArray(parents)) parents = [parents];
 			parents = parents.filter(
 				(p: any) => extractLinkpath(p) !== parent.basename
 			);
-			fm.parents = parents;
+			if (parents.length === 0) delete (fm as any)[prop];
+			else (fm as any)[prop] = parents;
 		});
 	}
 
 	private async addParent(child: TFile, parent: TFile) {
+		const prop = this.parentProp;
 		// Ensure flip behavior: if inverse relation exists, remove it.
 		await this.removeParent(parent, child);
 
 		await this.app.fileManager.processFrontMatter(child, (fm) => {
-			let parents = fm.parents;
+			let parents = (fm as any)[prop];
 			if (parents == null) parents = [];
 			if (!Array.isArray(parents)) parents = [parents];
 
@@ -351,7 +361,7 @@ export class BrainView extends ItemView {
 			);
 			if (!already) parents.push(link);
 
-			fm.parents = parents;
+			(fm as any)[prop] = parents;
 		});
 	}
 
@@ -803,6 +813,21 @@ class BrainCanvasSettingTab extends PluginSettingTab {
 	display(): void {
 		const { containerEl } = this;
 		containerEl.empty();
+
+		new Setting(containerEl)
+			.setName("Parent property name")
+			.setDesc(
+				"Frontmatter property used to store parent links (wikilinks). Default: Folders"
+			)
+			.addText((text) =>
+				text
+					.setValue(this.plugin.settings.parentPropertyName)
+					.onChange(async (value) => {
+						this.plugin.settings.parentPropertyName = value.trim() || "Folders";
+						await this.plugin.saveSettings();
+						this.plugin.refreshViews();
+					})
+			);
 
 		new Setting(containerEl)
 			.setName("Curved links")
